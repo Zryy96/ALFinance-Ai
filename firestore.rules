@@ -1,0 +1,198 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} { 
+      allow read, write: if false; 
+    }
+
+    function isSignedIn() { return request.auth != null; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) { 
+      return id is string && id.size() > 0 && id.size() <= 128; 
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['email', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['email', 'username', 'createdAt', 'updatedAt']) &&
+             data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
+             (!('username' in data) || (data.username is string && data.username.size() > 0 && data.username.size() <= 50)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /usernames/{usernameId} {
+      allow read: if true;
+      allow create: if isSignedIn() && 
+                    incoming().keys().hasAll(['uid']) && 
+                    incoming().uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && 
+                       isValidId(userId) && 
+                       isValidUser(incoming()) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+
+      function isValidTransaction(data, ownerId) {
+        return data.keys().hasAll(['userId', 'type', 'amount', 'categoryId', 'categoryName', 'date', 'description', 'createdAt', 'updatedAt']) &&
+               data.keys().size() == 9 &&
+               data.userId == ownerId &&
+               data.type in ['income', 'expense'] &&
+               data.amount is number &&
+               data.categoryId is string && data.categoryId.size() <= 128 &&
+               data.categoryName is string && data.categoryName.size() <= 100 &&
+               data.date is string && data.date.size() <= 50 &&
+               data.description is string && data.description.size() <= 300 &&
+               data.createdAt is timestamp &&
+               data.updatedAt is timestamp;
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(transactionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && 
+                         isValidId(transactionId) && 
+                         isValidTransaction(incoming(), userId) &&
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        
+        allow update: if isOwner(userId) && 
+                         isValidId(transactionId) && 
+                         isValidTransaction(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'type', 'amount', 'categoryId', 'categoryName', 'date', 'description', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(transactionId);
+      }
+
+      function isValidCategory(data, ownerId) {
+         return data.keys().hasAll(['userId', 'type', 'name', 'icon', 'color', 'createdAt', 'updatedAt']) &&
+                data.keys().size() == 7 &&
+                data.userId == ownerId &&
+                data.type in ['income', 'expense'] &&
+                data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+                data.icon is string && data.icon.size() <= 100 &&
+                data.color is string && data.color.size() <= 100 &&
+                data.createdAt is timestamp &&
+                data.updatedAt is timestamp;
+      }
+
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && 
+                         isValidId(categoryId) && 
+                         isValidCategory(incoming(), userId) &&
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        
+        allow update: if isOwner(userId) && 
+                         isValidId(categoryId) && 
+                         isValidCategory(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'type', 'name', 'icon', 'color', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+      function isValidGoal(data, ownerId) {
+         return data.keys().hasAll(['userId', 'name', 'targetAmount', 'currentAmount', 'deadline', 'icon', 'color', 'createdAt', 'updatedAt']) &&
+                data.keys().size() == 9 &&
+                data.userId == ownerId &&
+                data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+                data.targetAmount is number && data.targetAmount >= 0 &&
+                data.currentAmount is number && data.currentAmount >= 0 &&
+                data.deadline is string && data.deadline.size() <= 50 &&
+                data.icon is string && data.icon.size() <= 100 &&
+                data.color is string && data.color.size() <= 100 &&
+                data.createdAt is timestamp &&
+                data.updatedAt is timestamp;
+      }
+
+      match /goals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && 
+                         isValidId(goalId) && 
+                         isValidGoal(incoming(), userId) &&
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        
+        allow update: if isOwner(userId) && 
+                         isValidId(goalId) && 
+                         isValidGoal(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'targetAmount', 'currentAmount', 'deadline', 'icon', 'color', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      function isValidBudget(data, ownerId) {
+         return data.keys().hasAll(['userId', 'name', 'limit', 'iconName', 'createdAt', 'updatedAt']) &&
+                data.keys().size() == 6 &&
+                data.userId == ownerId &&
+                data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+                data.limit is number && data.limit >= 0 &&
+                data.iconName is string && data.iconName.size() <= 100 &&
+                data.createdAt is timestamp &&
+                data.updatedAt is timestamp;
+      }
+
+      match /budgets/{budgetId} {
+        allow get: if isOwner(userId) && isValidId(budgetId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && 
+                         isValidId(budgetId) && 
+                         isValidBudget(incoming(), userId) &&
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        
+        allow update: if isOwner(userId) && 
+                         isValidId(budgetId) && 
+                         isValidBudget(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'limit', 'iconName', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(budgetId);
+      }
+
+      function isValidActivityLog(data, ownerId) {
+         return data.keys().hasAll(['userId', 'actionType', 'logText', 'createdAt']) &&
+                data.keys().size() == 4 &&
+                data.userId == ownerId &&
+                data.actionType in ['TAMBAH', 'EDIT', 'HAPUS'] &&
+                data.logText is string && data.logText.size() > 0 && data.logText.size() <= 1000 &&
+                data.createdAt is timestamp;
+      }
+
+      match /activity_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && 
+                         isValidId(logId) && 
+                         isValidActivityLog(incoming(), userId) &&
+                         incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
